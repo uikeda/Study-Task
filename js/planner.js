@@ -358,8 +358,28 @@
     return dayAchievement(tasks, logs, date).count > 0;
   }
 
+  // ---------- 科目の色 ----------
+
+  // 科目に色の番号（0〜slots-1）を割り当てる。保存済みの割り当ては変えず（科目の色が勝手に変わらないように）、
+  // 使われなくなった科目の番号は空けて、新しい科目に空いている番号を順に渡す。番号が足りない科目は割り当てない（「その他」の色になる）
+  function assignSubjectColors(subjects, saved, slots) {
+    const result = {};
+    const wanted = [...new Set(subjects.filter(Boolean))];
+    for (const s of wanted) {
+      if (Number.isInteger(saved[s]) && saved[s] < slots && !Object.values(result).includes(saved[s])) result[s] = saved[s];
+    }
+    for (const s of wanted) {
+      if (s in result) continue;
+      const free = Array.from({ length: slots }, (_, i) => i).find((i) => !Object.values(result).includes(i));
+      if (free === undefined) break;
+      result[s] = free;
+    }
+    return result;
+  }
+
   const Planner = {
     REVIEW_TAG,
+    assignSubjectColors,
     recentPace,
     projectFinish,
     requiredPace,

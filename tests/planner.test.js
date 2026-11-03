@@ -247,3 +247,11 @@ test('isUnrecordedDay はノルマがあって記録が一つもない日だけ 
   assert.equal(P.isUnrecordedDay([task], { '2026-10-02': { t1: 3 } }, '2026-10-02'), false);
   assert.equal(P.isUnrecordedDay([task], {}, '2026-09-30'), false); // 開始前
 });
+
+test('assignSubjectColors は保存済みの色を保ち、空いた番号を新しい科目に渡す', () => {
+  assert.deepEqual(P.assignSubjectColors(['数学', '英語', '数学', ''], {}, 4), { 数学: 0, 英語: 1 });
+  // 国語がなくなり、物理が増えた: 英語の色は変わらず、物理は空いた 0 番を使う
+  assert.deepEqual(P.assignSubjectColors(['英語', '物理'], { 国語: 0, 英語: 1 }, 4), { 英語: 1, 物理: 0 });
+  // 番号が足りない科目には割り当てない
+  assert.deepEqual(P.assignSubjectColors(['a', 'b', 'c'], {}, 2), { a: 0, b: 1 });
+});

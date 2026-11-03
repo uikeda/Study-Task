@@ -2,7 +2,6 @@
   'use strict';
 
   const P = window.Planner;
-  const S = window.Schedule;
   const STORAGE_KEY = 'study-task:v1';
   const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
   const STATUS_LABEL = {
@@ -24,7 +23,6 @@
       const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if (data && Array.isArray(data.tasks) && data.logs) {
         if (!Array.isArray(data.events)) data.events = [];
-        if (!Array.isArray(data.schedule)) data.schedule = [];
         if (!data.subjectColors || typeof data.subjectColors !== 'object') data.subjectColors = {};
         if (!Array.isArray(data.dismissedMissing)) data.dismissedMissing = [];
         return data;
@@ -32,7 +30,7 @@
     } catch (e) {
       console.warn('保存データを読み込めませんでした', e);
     }
-    return { tasks: [], logs: {}, events: [], schedule: [], subjectColors: {}, dismissedMissing: [] };
+    return { tasks: [], logs: {}, events: [], subjectColors: {}, dismissedMissing: [] };
   }
 
   let saveWarned = false;
@@ -105,54 +103,32 @@
 
   // ---------- 今日 ----------
 
-  // 「今日」タブ: 時間割に沿って「今のコマ → このあと → 残っているノルマ → 終わったもの」の順に並べる
+  // 「今日」タブ: 残っているノルマ（急ぐ順）→ 終わったもの
   function renderToday() {
     const t = today();
     document.getElementById('today-label').textContent = `${fmtDate(t)} のタスク`;
     renderMissingNotice(t);
 
     const colors = subjectColors();
-    const now = S.toMinutes(nowTime());
-    const blocks = S.blocksOn(state.schedule, t);
-    const current = blocks.find((b) => S.toMinutes(b.start) <= now && now < S.toMinutes(b.end)) || null;
+    const order = { overdue: 0, behind: 1, onTrack: 2, ahead: 3, notStarted: 4, done: 5 };
     const items = state.tasks
       .map((task) => ({ task, a: P.analyzeTask(task, state.logs, t) }))
       // 今日ノルマがあるもの、今日すでに記録したもの、期限切れで残っているものを表示
-      .filter(({ a }) => a.quota > 0 || a.doneToday > 0 || a.status === 'overdue');
+      .filter(({ a }) => a.quota > 0 || a.doneToday > 0 || a.status === 'overdue')
+      .sort((x, y) => order[x.a.status] - order[y.a.status] || x.task.deadline.localeCompare(y.task.deadline));
 
-    // タスクはどこか1か所にだけ出す（今 > このあと > 残っている、ノルマを終えたら「終わった」）
-    const sections = { now: [], next: [], left: [], done: [] };
-    for (const item of items) {
-      const { task, a } = item;
-      const finished = a.quota > 0 ? a.quotaLeft === 0 : a.status !== 'overdue';
-      const slots = blocks.filter((b) => b.taskId === task.id);
-      const upcoming = slots.find((b) => S.toMinutes(b.start) > now);
-      if (finished) sections.done.push(item);
-      else if (current && current.taskId === task.id) sections.now.push({ ...item, block: current });
-      else if (upcoming) sections.next.push({ ...item, block: upcoming });
-      else sections.left.push({ ...item, passed: slots.filter((b) => S.toMinutes(b.end) <= now).pop() });
-    }
-    // タスク以外のコマ（学校の課題など）も時間の流れに入れる
-    for (const b of blocks) {
-      if (blockTask(b)) continue;
-      if (b === current) sections.now.push({ block: b });
-      else if (S.toMinutes(b.start) > now) sections.next.push({ block: b });
-    }
-    sections.next.sort((x, y) => x.block.start.localeCompare(y.block.start));
-    sections.left.sort((x, y) => x.task.deadline.localeCompare(y.task.deadline));
-
-    const part = (title, entries, kind) => (entries.length ? `
-      <h3 class="flow-head">${title}</h3>
-      <ul class="flow-list">${entries.map((e) => (e.task ? todayTaskCard(e, colors, kind, now) : todaySlotRow(e.block, kind, now))).join('')}</ul>` : '');
+    const finished = ({ a }) => (a.quota > 0 ? a.quotaLeft === 0 : a.status !== 'overdue');
+    const left = items.filter((x) => !finished(x));
+    const done = items.filter(finished);
     document.getElementById('today-flow').innerHTML = [
-      part('今やること', sections.now, 'now'),
-      part('このあと', sections.next, 'next'),
-      part('残っているノルマ', sections.left, 'left'),
-      sections.done.length ? `
+      left.length ? `
+        <h3 class="flow-head">残っているノルマ</h3>
+        <ul class="flow-list">${left.map((e) => todayTaskCard(e, colors)).join('')}</ul>` : '',
+      done.length ? `
         <h3 class="flow-head">終わった</h3>
-        <ul class="flow-list">${sections.done.map((e) => todayDoneRow(e, colors)).join('')}</ul>` : '',
+        <ul class="flow-list">${done.map((e) => todayDoneRow(e, colors)).join('')}</ul>` : '',
     ].join('');
-    document.getElementById('today-empty').hidden = items.length > 0 || blocks.length > 0;
+    document.getElementById('today-empty').hidden = items.length > 0;
 
     const withQuota = items.filter(({ a }) => a.quota > 0);
     const cleared = withQuota.filter(({ a }) => a.quotaLeft === 0).length;
@@ -165,13 +141,9 @@
     return quota >= 30 ? 10 : 5;
   }
 
-  function todayTaskCard({ task, a, block, passed }, colors, kind, now) {
+  function todayTaskCard({ task, a }, colors) {
     const unit = esc(task.unit);
     const overdue = a.status === 'overdue';
-    let head = '';
-    if (kind === 'now') head = `<span class="now-tag">今</span>${block.start}–${block.end} ・ あと${S.toMinutes(block.end) - now}分`;
-    else if (kind === 'next') head = `${block.start}–${block.end}`;
-    else if (passed) head = `${passed.start}–${passed.end} のコマは終わりました`;
 
     const input = `<input type="number" min="0" step="1" value="${a.doneToday}" data-action="set-today" aria-label="今日やった量（${unit}）">`;
     const amount = a.quota > 0 ? `${input} <span>/ ${a.quota} ${unit}</span>` : `${input} <span>${unit}</span>`;
@@ -183,8 +155,7 @@
     const lagging = a.status === 'behind' || overdue;
 
     return `
-      <li class="tcard ${subjectClass(task.subject, colors)}${kind === 'now' ? ' is-now' : ''}" data-id="${task.id}">
-        ${head ? `<div class="tcard-head">${head}</div>` : ''}
+      <li class="tcard ${subjectClass(task.subject, colors)}" data-id="${task.id}">
         <div class="tcard-top">${titleHtml(task)}${lagging ? badge(a.status) : ''}</div>
         <div class="tcard-amount">${amount}<span class="tcard-rest">${rest}</span></div>
         <div class="tcard-bar"><span style="width:${Math.round(Math.min(1, ratio) * 100)}%"></span></div>
@@ -195,17 +166,6 @@
           ${a.quotaLeft > 0 ? `<button class="primary" data-action="fill-quota" data-quota="${a.quota}">ノルマ分</button>` : ''}
         </div>
         ${lagging ? '<button class="link tcard-recover" data-action="recover">遅れを立て直す</button>' : ''}
-      </li>`;
-  }
-
-  function todaySlotRow(block, kind, now) {
-    const head = kind === 'now'
-      ? `<span class="now-tag">今</span>${block.start}–${block.end} ・ あと${S.toMinutes(block.end) - now}分`
-      : `${block.start}–${block.end}`;
-    return `
-      <li class="tslot subj-other${kind === 'now' ? ' is-now' : ''}">
-        <span class="tslot-time">${head}</span>
-        <span class="tslot-title"><i class="subj-dot"></i>${esc(block.label || '（削除されたタスク）')}</span>
       </li>`;
   }
 
@@ -509,7 +469,6 @@
     renderWeek();
     renderCountdown();
     renderCalendar();
-    renderSchedule();
     renderStats();
   }
 
@@ -643,12 +602,6 @@
     state.tasks = state.tasks.filter((x) => x.id !== editingId);
     // このタスクを元にした復習タスクは残し、ひも付けだけ外す
     for (const x of state.tasks) if (x.reviewOf === editingId) delete x.reviewOf;
-    // 時間割のコマは残し、タスクの名前を内容として引き継ぐ
-    for (const b of state.schedule) {
-      if (b.taskId !== editingId) continue;
-      b.label = task.title;
-      delete b.taskId;
-    }
     for (const [d, entries] of Object.entries(state.logs)) {
       delete entries[editingId];
       if (Object.keys(entries).length === 0) delete state.logs[d];
@@ -705,7 +658,6 @@
         tasks: data.tasks,
         logs: data.logs,
         events: Array.isArray(data.events) ? data.events : [],
-        schedule: Array.isArray(data.schedule) ? data.schedule : [],
         subjectColors: data.subjectColors && typeof data.subjectColors === 'object' ? data.subjectColors : {},
         dismissedMissing: Array.isArray(data.dismissedMissing) ? data.dismissedMissing : [],
       };
@@ -1159,56 +1111,14 @@
     });
   }
 
-  // ---------- 時間割 ----------
+  // ---------- 科目の色 ----------
 
-  function nowTime() {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  }
-
-  function blockTask(block) {
-    return block.taskId ? state.tasks.find((x) => x.id === block.taskId) : null;
-  }
-
-  function blockTitleHtml(block) {
-    const task = blockTask(block);
-    if (task) return titleHtml(task);
-    return `<div class="card-title">${esc(block.label || '（削除されたタスク）')}</div>`;
-  }
-
-  function blockRepeatText(block) {
-    if (block.date) return `${fmtDate(block.date)} だけ`;
-    return `毎週 ${formatDays(block.days)}`;
-  }
-
-  function formatDays(days) {
-    return days.length === 7 ? '毎日' : [...days].sort((a, b) => a - b).map((d) => WEEKDAYS[d]).join('');
-  }
-
-  // そのコマでやるタスクの、その日の量（今日ならノルマの残り）
-  function blockAmountText(block, date) {
-    const task = blockTask(block);
-    if (!task) return '';
-    const t = today();
-    const a = P.dailyAmounts(task, state.logs, t, date, date)[date];
-    const unit = esc(task.unit);
-    if (a.type === 'today') {
-      if (a.amount === 0) return '今日のノルマはありません';
-      const left = Math.max(0, a.amount - a.done);
-      return left === 0 ? `ノルマ達成（${a.done} / ${a.amount} ${unit}）` : `今日のノルマ 残り <strong>${left}</strong> ${unit}（${a.done} / ${a.amount}）`;
-    }
-    if (a.type === 'done') return a.amount ? `${a.amount} ${unit} やった` : '記録なし';
-    return a.amount ? `予定 ${a.amount} ${unit}` : 'この日の予定量はありません';
-  }
-
-  let schedDate = today();
-
-  // 科目の色。検証済みの4色を科目に順に割り当て、5科目目以降と科目なし・タスク以外は「その他」の色にする
+  // 検証済みの4色を科目に順に割り当て、5科目目以降と科目なしは「その他」の色にする
   const SUBJECT_COLOR_SLOTS = 4;
 
   function subjectColors() {
     const subjects = state.tasks.map((x) => x.subject).filter(Boolean);
-    const next = S.assignSubjectColors(subjects, state.subjectColors || {}, SUBJECT_COLOR_SLOTS);
+    const next = P.assignSubjectColors(subjects, state.subjectColors || {}, SUBJECT_COLOR_SLOTS);
     if (JSON.stringify(next) !== JSON.stringify(state.subjectColors || {})) {
       state.subjectColors = next;
       save();
@@ -1220,206 +1130,13 @@
     return subject && subject in colors ? `subj-${colors[subject]}` : 'subj-other';
   }
 
-  function blockSubject(block, colors) {
-    const task = blockTask(block);
-    const subject = task && task.subject ? task.subject : '';
-    const cls = subjectClass(subject, colors);
-    return { subject, cls, legend: cls === 'subj-other' ? 'その他' : subject };
-  }
-
-  // 時間割タブ: 1日のタイムライン（時間の長さに比例した高さ、空き時間、今の線）
-  function renderSchedule() {
-    const t = today();
-    const d = schedDate;
-    document.getElementById('sched-title').textContent = `${fmtDate(d)}${d === t ? '（今日）' : ''}`;
-    const blocks = S.blocksOn(state.schedule, d);
-    const now = d === t ? S.toMinutes(nowTime()) : null;
-    const colors = subjectColors();
-    const timeline = document.getElementById('sched-timeline');
-    document.getElementById('block-empty').hidden = blocks.length > 0;
-    timeline.hidden = blocks.length === 0;
-
-    // 凡例はその日に出てくる科目だけ（色の順に）
-    const legend = new Map();
-    for (const b of blocks) {
-      const s = blockSubject(b, colors);
-      legend.set(s.legend, s.cls);
-    }
-    const order = (cls) => (cls === 'subj-other' ? 99 : Number(cls.slice(5)));
-    document.getElementById('sched-legend').innerHTML = [...legend]
-      .sort((x, y) => order(x[1]) - order(y[1]))
-      .map(([label, cls]) => `<span class="${cls}"><i class="subj-dot"></i>${esc(label)}</span>`).join('');
-
-    if (blocks.length === 0) {
-      timeline.innerHTML = '';
-      return;
-    }
-    const rows = S.dayLayout(blocks, { nowMin: now });
-    timeline.innerHTML = rows.map((row) => {
-      if (row.type === 'gap') {
-        return `<div class="tl-gap">${S.fromMinutes(row.from)}〜${S.fromMinutes(row.to)} 空き ${S.formatDuration(row.to - row.from)}</div>`;
-      }
-      const hours = row.hours.map((h) => `<div class="tl-hour" style="top:${h.top}px"><span>${h.label}</span></div>`).join('');
-      const free = row.free.filter((f) => f.height >= 16)
-        .map((f) => `<div class="tl-free" style="top:${f.top}px;height:${f.height}px">空き ${S.formatDuration(f.to - f.from)}</div>`).join('');
-      const items = row.items.map((item) => timelineBlock(item, d, t, now, colors)).join('');
-      const nowLine = row.now === null ? '' : `
-        <div class="tl-now" style="top:${row.now}px"><span>${nowTime()}</span></div>`;
-      return `
-        <div class="tl-seg" style="height:${row.height}px">
-          ${hours}
-          <div class="tl-area">${free}${items}</div>
-          ${nowLine}
-        </div>`;
-    }).join('');
-  }
-
-  function timelineBlock(item, d, t, now, colors) {
-    const b = item.block;
-    const start = S.toMinutes(b.start);
-    const end = S.toMinutes(b.end);
-    const isNow = now !== null && start <= now && now < end;
-    const isPast = d < t || (now !== null && end <= now);
-    const task = blockTask(b);
-    const { subject, cls } = blockSubject(b, colors);
-    const title = task ? task.title : b.label || '（削除されたタスク）';
-    const timeText = `${b.start}–${b.end} ・ ${isNow ? `あと${end - now}分` : S.formatDuration(end - start)}`;
-    const amount = blockAmountText(b, d);
-    // 高さに入る行数だけ出す: 1行（名前と時刻を横に）/ 2行（名前・時刻）/ 3行（＋ノルマ）
-    const short = item.height < 40;
-    const showAmount = item.height >= 60;
-    const pos = `top:${item.top}px;height:${item.height}px;left:calc(${(item.lane / item.lanes) * 100}% + 2px);width:calc(${100 / item.lanes}% - 4px)`;
-    return `
-      <button class="tl-block ${cls}${isNow ? ' current' : ''}${isPast ? ' past' : ''}${short ? ' short' : ''}" style="${pos}"
-        data-id="${b.id}" title="${esc(`${b.start}〜${b.end} ${title}（${blockRepeatText(b)}）`)}">
-        <span class="tl-title">${isNow ? '<span class="tl-now-tag">今</span>' : ''}<i class="subj-dot"></i>${subject ? `<span class="tl-subj">${esc(subject)}</span>` : ''}${esc(title)}</span>
-        <span class="tl-time">${timeText}</span>
-        ${amount && showAmount ? `<span class="tl-amount">${amount}</span>` : ''}
-      </button>`;
-  }
-
-  function moveSchedDate(n) {
-    schedDate = P.addDays(schedDate, n);
-    renderSchedule();
-  }
-  document.getElementById('sched-prev').addEventListener('click', () => moveSchedDate(-1));
-  document.getElementById('sched-next').addEventListener('click', () => moveSchedDate(1));
-  document.getElementById('sched-today').addEventListener('click', () => {
-    schedDate = today();
-    renderSchedule();
-  });
-
-  const blockDialog = document.getElementById('block-dialog');
-  const blockForm = document.getElementById('block-form');
-  let editingBlockId = null;
-
-  document.getElementById('block-days').innerHTML = WEEKDAYS
-    .map((w, i) => `<label><input type="checkbox" name="days" value="${i}">${w}</label>`)
-    .join('');
-
-  function toggleBlockFields() {
-    const once = blockForm.querySelector('input[name="repeat"]:checked').value === 'once';
-    document.getElementById('block-days').hidden = once;
-    document.getElementById('block-date-field').hidden = !once;
-    document.getElementById('block-label-field').hidden = !!blockForm.elements.taskId.value;
-  }
-  blockForm.addEventListener('change', (e) => {
-    if (e.target.name === 'repeat' || e.target.name === 'taskId') toggleBlockFields();
-  });
-
-  function openBlockDialog(block) {
-    editingBlockId = block ? block.id : null;
-    blockForm.reset();
-    document.getElementById('block-form-error').textContent = '';
-    document.getElementById('block-dialog-title').textContent = block ? '時間を編集' : '時間を追加';
-    document.getElementById('btn-block-delete').hidden = !block;
-
-    // 選べるのは終わっていないタスク（編集中のコマのタスクは終わっていても残す）
-    const t = today();
-    const tasks = state.tasks.filter((x) => (block && x.id === block.taskId) || P.analyzeTask(x, state.logs, t).status !== 'done');
-    blockForm.elements.taskId.innerHTML = tasks
-      .map((x) => `<option value="${x.id}">${esc(x.subject ? `${x.subject}: ${x.title}` : x.title)}</option>`)
-      .join('') + '<option value="">タスク以外（内容を入力）</option>';
-
-    const dow = P.parseDate(schedDate).getDay();
-    const values = block || { start: '19:00', end: '20:00', taskId: tasks.length ? tasks[0].id : '', label: '', days: [dow] };
-    blockForm.elements.start.value = values.start;
-    blockForm.elements.end.value = values.end;
-    blockForm.elements.taskId.value = blockTask(values) ? values.taskId : '';
-    blockForm.elements.label.value = values.label || '';
-    blockForm.elements.date.value = values.date || schedDate;
-    blockForm.querySelector(`input[name="repeat"][value="${values.date ? 'once' : 'weekly'}"]`).checked = true;
-    blockForm.querySelectorAll('input[name="days"]').forEach((cb) => {
-      cb.checked = (values.days || [dow]).includes(Number(cb.value));
-    });
-    toggleBlockFields();
-    blockDialog.showModal();
-  }
-
-  blockForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = blockForm.elements;
-    const once = blockForm.querySelector('input[name="repeat"]:checked').value === 'once';
-    const task = state.tasks.find((x) => x.id === f.taskId.value);
-    const block = {
-      id: editingBlockId || newId(),
-      start: f.start.value,
-      end: f.end.value,
-      label: task ? task.title : f.label.value.trim(),
-    };
-    if (task) block.taskId = task.id;
-    if (once) block.date = f.date.value;
-    else block.days = [...blockForm.querySelectorAll('input[name="days"]:checked')].map((cb) => Number(cb.value));
-    if (once && !block.date) {
-      document.getElementById('block-form-error').textContent = '日付を入力してください。';
-      return;
-    }
-    const error = S.validate(block);
-    if (error) {
-      document.getElementById('block-form-error').textContent = error;
-      return;
-    }
-    const clash = S.overlaps(state.schedule, block);
-    if (clash.length && !(await askConfirm(`${clash.map((b) => `${b.start}〜${b.end}`).join('、')} のコマと時間が重なります。このまま保存しますか？`, { ok: '保存する' }))) return;
-
-    const i = state.schedule.findIndex((x) => x.id === block.id);
-    if (i >= 0) state.schedule[i] = block;
-    else state.schedule.push(block);
-    save();
-    blockDialog.close();
-    if (once) schedDate = block.date;
-    renderAll();
-  });
-
-  document.getElementById('btn-add-block').addEventListener('click', () => openBlockDialog(null));
-  document.getElementById('btn-block-cancel').addEventListener('click', () => blockDialog.close());
-  document.getElementById('btn-block-delete').addEventListener('click', async () => {
-    const block = state.schedule.find((x) => x.id === editingBlockId);
-    if (!block || !(await askConfirm(`${block.start}〜${block.end} のコマを削除しますか？`, { ok: '削除', danger: true }))) return;
-    state.schedule = state.schedule.filter((x) => x.id !== editingBlockId);
-    save();
-    blockDialog.close();
-    renderAll();
-  });
-  document.getElementById('sched-timeline').addEventListener('click', (e) => {
-    const el = e.target.closest('.tl-block');
-    if (!el) return;
-    openBlockDialog(state.schedule.find((x) => x.id === el.dataset.id));
-  });
-
-  // 時刻の表示を保つため、1分ごとに「今」を更新する（日付が変わっていたら全体を描き直す）
+  // 日付が変わったら、開いたままでも今日の表示に切り替える
   let renderedDate = today();
   setInterval(() => {
-    if (today() !== renderedDate) {
-      renderedDate = today();
-      schedDate = renderedDate;
-      renderAll();
-      return;
-    }
-    // 入力中の欄を消さないよう、今日タブの中にフォーカスがあるときは描き直さない
-    if (!todayFlow.contains(document.activeElement)) renderToday();
-    if (schedDate === renderedDate) renderSchedule();
-  }, 30 * 1000);
+    if (today() === renderedDate) return;
+    renderedDate = today();
+    renderAll();
+  }, 60 * 1000);
 
   // ---------- 達成度 ----------
 
@@ -1589,7 +1306,7 @@
       else chip = `<span class="fc-chip ${p.delay > 0 ? 'late' : 'ok'}">${delayText(p.delay)}</span>`;
       return `
         <li><button class="fc-row ${subjectClass(task.subject, colors)}${task.id === forecastTaskId ? ' selected' : ''}" data-id="${task.id}" aria-pressed="${task.id === forecastTaskId}">
-          <span class="fc-main"><span class="fc-title"><i class="subj-dot"></i>${task.subject ? `<span class="tl-subj">${esc(task.subject)}</span>` : ''}${esc(task.title)}</span>
+          <span class="fc-main"><span class="fc-title"><i class="subj-dot"></i>${task.subject ? `<span class="subj-label">${esc(task.subject)}</span>` : ''}${esc(task.title)}</span>
             <span class="meta">${paceLine}</span></span>
           <span class="fc-when"><strong>${p.date ? `${fmtDate(p.date)}` : '–'}</strong>${chip}</span>
         </button></li>`;
