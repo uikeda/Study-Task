@@ -20,7 +20,7 @@ RUN_COLS = ["run_date", "run_venue", "run_surface", "run_distance", "finish", "f
 MAX_RUNS = 5
 
 
-def build(target: int, races, entries, runs) -> pd.DataFrame:
+def build(target: int, entries, runs) -> pd.DataFrame:
     rows = []
     for (rid, no), g in runs.groupby(["race_id", "horse_no"]):
         g = g.set_index("runs_ago")
@@ -28,7 +28,6 @@ def build(target: int, races, entries, runs) -> pd.DataFrame:
             continue
         t = g.loc[target]
         ent = entries[(entries.race_id == rid) & (entries.horse_no == no)].iloc[0]
-        race = races[races.race_id == rid].iloc[0]
         row = {
             "race_id": rid,
             "horse_no": no,
@@ -36,7 +35,7 @@ def build(target: int, races, entries, runs) -> pd.DataFrame:
             "sex": ent.sex,
             "target_runs_ago": target,
             # 馬齢は1月1日に加算されるので年の差で戻せる
-            "tgt_age": ent.age - (race.date.year - t.run_date.year),
+            "tgt_age": ent.age - (ent.race_date.year - t.run_date.year),
             "tgt_date": t.run_date.date(),
             "tgt_month": t.run_date.month,
             "tgt_venue": t.run_venue,
@@ -95,12 +94,11 @@ def main():
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
 
-    races = pd.read_csv(a.raw / "races.csv", parse_dates=["date"])
-    entries = pd.read_csv(a.raw / "entries.csv")
+    entries = pd.read_csv(a.raw / "entries.csv", parse_dates=["race_date"])
     runs = pd.read_csv(a.raw / "past_runs.csv", parse_dates=["run_date"])
 
     targets = range(1, MAX_RUNS) if a.all_targets else [a.target]
-    df = pd.concat([build(k, races, entries, runs) for k in targets], ignore_index=True)
+    df = pd.concat([build(k, entries, runs) for k in targets], ignore_index=True)
     out = a.out or BASE / "data" / "processed" / (
         "analysis_all_targets.csv" if a.all_targets else f"analysis_target{a.target}.csv")
     df.to_csv(out, index=False, encoding="utf-8-sig")  # Excelで文字化けしないようBOM付き
