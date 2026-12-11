@@ -9,7 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 raw = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "data" / "raw")
-entries = pd.read_csv(raw / "entries.csv", parse_dates=["race_date"])
+races = pd.read_csv(raw / "races.csv", parse_dates=["race_date"])
+entries = pd.read_csv(raw / "entries.csv").merge(races, on="race_id", how="left")
 runs = pd.read_csv(raw / "past_runs.csv", parse_dates=["run_date"])
 
 problems = []
@@ -18,6 +19,13 @@ problems = []
 def report(level, msg):
     problems.append((level, msg))
 
+
+# 0. 馬柱のレース条件がそろっているか
+for rid in entries.loc[entries["race_date"].isna(), "race_id"].unique():
+    report("ERROR", f"{rid}: races.csv に行がない")
+for col in ["race_venue", "race_surface", "race_distance"]:
+    for _, r in races[races[col].isna()].iterrows():
+        report("ERROR", f"{r.race_id}: {col} が空")
 
 # 1. 出走表: 馬番の重複・欠番
 for rid, g in entries.groupby("race_id"):

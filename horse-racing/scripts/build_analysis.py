@@ -1,14 +1,18 @@
-"""過去走データ(縦持ち)から「それ以前の走 → 対象走の指数」を分析する横持ちCSVを作る。
+"""過去走データ(縦持ち)から「それ以前の4走 → 対象走の指数」の横持ちデータを作る。
+
+学習と予測で列の意味をそろえるため、説明側は常に「対象走の直前4走」に固定する。
+  学習用 (対象 = 1走前):   prev1〜4 = 2〜5走前 → tgt_index = 1走前の指数
+  予測用 (対象 = 馬柱のレース): prev1〜4 = 1〜4走前 → tgt_index は空 (これを予測する)
 
 使い方:
-  python scripts/build_analysis.py              # 対象=1走前 (2〜5走前が説明側)
-  python scripts/build_analysis.py --target 2   # 対象=2走前 (3〜5走前が説明側)
-  python scripts/build_analysis.py --all-targets  # 1〜4走前をそれぞれ対象にした行を積む
+  python scripts/build_analysis.py                 # 学習用 (対象=1走前) → train.csv
+  python scripts/build_analysis.py --all-targets   # 学習用 (対象=1〜4走前を積み上げ・重複除去) → train.csv
+  python scripts/build_analysis.py --predict       # 予測用 (対象=馬柱のレース) → predict.csv
 
 列の命名:
-  tgt_*   対象走。tgt_index が目的変数。tgt_finish/tgt_l3_chase/tgt_l3 も対象走の「結果」なので説明変数に使わない
-  prev1_* 対象走の直前の走 (対象=1走前なら2走前)、prev2_* はその前…
-  agg_*   prev 全体の集計
+  tgt_*   対象走。tgt_index が目的変数。tgt_finish/tgt_l3_chase/tgt_l3 は対象走の結果なので説明変数に使わない
+  prevN_* 対象走の N 走前
+  agg_*   prev1〜4 の集計
 """
 import argparse
 from pathlib import Path
@@ -17,7 +21,20 @@ import pandas as pd
 
 BASE = Path(__file__).resolve().parent.parent
 RUN_COLS = ["run_date", "run_venue", "run_surface", "run_distance", "finish", "finish_note", "index", "l3_chase", "l3"]
-MAX_RUNS = 5
+MAX_RUNS = 5  # 馬柱に載る過去走の数
+N_PREV = 4    # 説明側に使う走数 (学習・予測で共通)
+
+
+def load(raw: Path):
+    races = pd.read_csv(raw / "races.csv", parse_dates=["race_date"])
+    entries = pd.read_csv(raw / "entries.csv").merge(races, on="race_id")
+    runs = pd.read_csv(raw / "past_runs.csv", parse_dates=["run_date"])
+    # 馬柱のレース自体を runs_ago=0 の走として加える (指数などは空)
+    cur = entries.rename(columns={"race_date": "run_date", "race_venue": "run_venue",
+                                  "race_surface": "run_surface", "race_distance": "run_distance"})
+    cur = cur[["race_id", "horse_no", "run_date", "run_venue", "run_surface", "run_distance"]].assign(runs_ago=0)
+    runs = pd.concat([runs, cur], ignore_index=True)
+    return entries, runs
 
 
 def build(target: int, entries, runs) -> pd.DataFrame:
@@ -48,24 +65,20 @@ def build(target: int, entries, runs) -> pd.DataFrame:
             "tgt_l3": t.l3,
         }
         prev = []
-        for j in range(1, MAX_RUNS - target + 1):
+        for j in range(1, N_PREV + 1):
             k = target + j
             p = f"prev{j}_"
-            if k in g.index:
-                r = g.loc[k]
+            r = g.loc[k] if k in g.index else None
+            if r is not None:
                 prev.append(r)
-                for c in RUN_COLS:
-                    v = r[c]
-                    row[p + c.replace("run_", "")] = v.date() if c == "run_date" else v
-                row[p + "days_before"] = (t.run_date - r.run_date).days
-                row[p + "dist_diff"] = t.run_distance - r.run_distance
-                row[p + "same_venue"] = int(r.run_venue == t.run_venue)
-                row[p + "same_surface_dist"] = int(r.run_surface == t.run_surface and r.run_distance == t.run_distance)
-            else:
-                for c in RUN_COLS:
-                    row[p + c.replace("run_", "")] = None
-                for c in ["days_before", "dist_diff", "same_venue", "same_surface_dist"]:
-                    row[p + c] = None
+            for c in RUN_COLS:
+                v = None if r is None else r[c]
+                row[p + c.replace("run_", "")] = v.date() if (c == "run_date" and r is not None) else v
+            row[p + "days_before"] = None if r is None else (t.run_date - r.run_date).days
+            row[p + "dist_diff"] = None if r is None else t.run_distance - r.run_distance
+            row[p + "same_venue"] = None if r is None else int(r.run_venue == t.run_venue)
+            row[p + "same_surface_dist"] = None if r is None else int(
+                r.run_surface == t.run_surface and r.run_distance == t.run_distance)
 
         pv = pd.DataFrame(prev)
         valid = pv.dropna(subset=["index"]) if len(pv) else pv
@@ -86,21 +99,42 @@ def build(target: int, entries, runs) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def dedup(df: pd.DataFrame) -> pd.DataFrame:
+    """同じ馬の同じ走が複数の馬柱から作られた行を1行にする。
+
+    過去走の情報が多い行 (= 古い馬柱で対象走がより直近側にあった行) を残す。
+    馬の識別は馬名で行う (JRAでは現役中の同名馬はいない)。
+    """
+    df = df.sort_values(["agg_n_prev", "target_runs_ago"], ascending=[False, True])
+    out = df.drop_duplicates(subset=["horse_name", "tgt_date"], keep="first")
+    return out.sort_values(["tgt_date", "horse_name"]).reset_index(drop=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", type=int, default=1, help="対象にする n走前 (1〜4)")
-    ap.add_argument("--all-targets", action="store_true", help="1〜4走前をすべて対象にして積み上げる")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--target", type=int, default=1, help="対象にする n走前 (1〜4)")
+    mode.add_argument("--all-targets", action="store_true", help="1〜4走前をすべて対象にして積み上げる")
+    mode.add_argument("--predict", action="store_true", help="馬柱のレースを対象にした予測用データを作る")
     ap.add_argument("--raw", type=Path, default=BASE / "data" / "raw")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
 
-    entries = pd.read_csv(a.raw / "entries.csv", parse_dates=["race_date"])
-    runs = pd.read_csv(a.raw / "past_runs.csv", parse_dates=["run_date"])
+    entries, runs = load(a.raw)
+    processed = BASE / "data" / "processed"
+    processed.mkdir(parents=True, exist_ok=True)
 
-    targets = range(1, MAX_RUNS) if a.all_targets else [a.target]
-    df = pd.concat([build(k, entries, runs) for k in targets], ignore_index=True)
-    out = a.out or BASE / "data" / "processed" / (
-        "analysis_all_targets.csv" if a.all_targets else f"analysis_target{a.target}.csv")
+    if a.predict:
+        df = build(0, entries, runs)
+        out = a.out or processed / "predict.csv"
+    else:
+        targets = range(1, MAX_RUNS) if a.all_targets else [a.target]
+        df = pd.concat([build(k, entries, runs) for k in targets], ignore_index=True)
+        before = len(df)
+        df = dedup(df)
+        print(f"重複除去: {before}行 → {len(df)}行")
+        out = a.out or processed / "train.csv"
+
     df.to_csv(out, index=False, encoding="utf-8-sig")  # Excelで文字化けしないようBOM付き
     usable = df["tgt_index"].notna() & (df["agg_n_prev_with_index"] > 0)
     print(f"{out}: {len(df)}行 (目的変数と説明側の指数がそろう行: {usable.sum()})")
