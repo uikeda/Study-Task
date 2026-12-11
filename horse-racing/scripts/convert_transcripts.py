@@ -67,8 +67,12 @@ def main():
     for p in sorted(TRANS.glob("*.txt")):
         r, e, ru = parse(p)
         if r["race_id"] in {x["race_id"] for x in races}:
-            # 同じレースが2ページにまたがる場合 (19頭目以降の続きページ)
-            pass
+            # 同じレースが2ページにまたがる場合 (19頭目以降の続きページ) は追加する。
+            # 馬番が既存と重なるなら、別PDFに入っていた同じ出馬表なので読み飛ばす。
+            seen = {x["horse_no"] for x in entries if x["race_id"] == r["race_id"]}
+            if seen & {x["horse_no"] for x in e}:
+                print(f"重複ページのため読み飛ばし: {p.name} ({r['race_id']})")
+                continue
         else:
             races.append(r)
         entries += e
