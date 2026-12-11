@@ -49,18 +49,24 @@ miss = runs[runs["index"].isna() & runs["finish_note"].isna()]
 for _, r in miss.iterrows():
     report("ERROR", f"{r.race_id} {r.horse_no}番 {r.runs_ago}走前: 指数が空で理由もない")
 
-# 4. 同じレースに複数頭が出ていた場合: 着順の重複、着順と指数の逆転
+# 4. 同じ日・競馬場・距離の走 (同じレースの可能性が高い。ただし同日に同条件の別レースもある)
+#    着順の重複と、上の着順の馬が5以上低い指数になっている逆転を警告する
 key = ["run_date", "run_venue", "run_surface", "run_distance"]
-for k, g in runs.dropna(subset=["finish"]).groupby(key):
+# 同じ馬が複数の馬柱に載っている場合は1回だけ数える
+uniq = runs.merge(entries[["race_id", "horse_no", "horse_name"]], on=["race_id", "horse_no"]) \
+           .drop_duplicates(subset=["horse_name", "run_date"])
+for k, g in uniq.dropna(subset=["finish"]).groupby(key):
     if len(g) < 2:
         continue
     label = "{} {} {}{}".format(k[0].date(), k[1], k[2], k[3])
     if g["finish"].duplicated().any():
-        report("ERROR", f"同一レース {label}: 着順が重複 {list(g['finish'])}")
+        report("WARN", f"同日同条件 {label}: 着順が重複 {list(g['finish'])} (別レースなら問題なし)")
     g = g.dropna(subset=["index"]).sort_values("finish")
-    if not g["index"].is_monotonic_decreasing:
+    worst = max((g["index"].iloc[j] - g["index"].iloc[i]
+                 for i in range(len(g)) for j in range(i + 1, len(g))), default=0)
+    if worst >= 5:
         pairs = ", ".join(f"{int(f)}着={int(i)}" for f, i in zip(g["finish"], g["index"]))
-        report("WARN", f"同一レース {label}: 着順と指数が逆転 ({pairs}) ※斤量補正で起こり得る")
+        report("WARN", f"同日同条件 {label}: 着順と指数が5以上逆転 ({pairs})")
 
 if not problems:
     print("問題なし")
