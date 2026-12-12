@@ -13,6 +13,7 @@
   tgt_*   対象走。tgt_index が目的変数。tgt_finish/tgt_l3_chase/tgt_l3 は対象走の結果なので説明変数に使わない
   prevN_* 対象走の N 走前
   agg_*   prev1〜4 の集計
+  card_*  同じ馬柱 (同じ対象位置) の馬たちの水準
 """
 import argparse
 from pathlib import Path
@@ -96,7 +97,13 @@ def build(target: int, entries, runs) -> pd.DataFrame:
             "agg_wins": int((pv.finish == 1).sum()) if len(pv) else 0,
         })
         rows.append(row)
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if len(df):
+        # 出馬表の水準: 同じ馬柱の馬たちの「4走最大」の中央値と、それに対する自馬の位置。
+        # 学習データは重賞級の馬柱に偏っているため、これが無いと下級条件の馬を高く見積もる (平均への回帰先がずれる)
+        df["card_level"] = df.groupby("race_id")["agg_index_max"].transform("median")
+        df["card_rel"] = df["agg_index_max"] - df["card_level"]
+    return df
 
 
 def dedup(df: pd.DataFrame) -> pd.DataFrame:
@@ -125,7 +132,9 @@ def main():
     processed.mkdir(parents=True, exist_ok=True)
 
     if a.predict:
-        df = build(0, entries, runs)
+        # レース条件が読めなかった馬柱 (ヘッダー欠け、"不明" で記録) は対象走の特徴量が作れないので除く
+        known = entries.race_surface != "不明"
+        df = build(0, entries[known], runs[runs.race_id.isin(entries.loc[known, "race_id"])])
         out = a.out or processed / "predict.csv"
     else:
         targets = range(1, MAX_RUNS) if a.all_targets else [a.target]
