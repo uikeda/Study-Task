@@ -30,12 +30,30 @@ def load(raw: Path):
     races = pd.read_csv(raw / "races.csv", parse_dates=["race_date"])
     entries = pd.read_csv(raw / "entries.csv").merge(races, on="race_id")
     runs = pd.read_csv(raw / "past_runs.csv", parse_dates=["run_date"])
+    runs = unify_same_run(runs, entries)
     # 馬柱のレース自体を runs_ago=0 の走として加える (指数などは空)
     cur = entries.rename(columns={"race_date": "run_date", "race_venue": "run_venue",
                                   "race_surface": "run_surface", "race_distance": "run_distance"})
     cur = cur[["race_id", "horse_no", "run_date", "run_venue", "run_surface", "run_distance"]].assign(runs_ago=0)
     runs = pd.concat([runs, cur], ignore_index=True)
     return entries, runs
+
+
+INDEX_COLS = ["index", "l3_chase", "l3"]
+
+
+def unify_same_run(runs, entries):
+    """同じ馬の同じ走 (馬名 × 走の日付) が複数の馬柱に載るとき、指数類を1つの値にそろえる。
+
+    同じ走でも馬柱ごとに指数が1〜2ずれることがある (着順は常に一致するので、指数の再計算とみられる)。
+    最も新しい馬柱の値を採る。予測時の説明側は最新の馬柱の値なので、学習と予測で値の版がそろう。
+    """
+    key = entries[["race_id", "horse_no", "horse_name", "race_date"]]
+    r = runs.merge(key, on=["race_id", "horse_no"], how="left")
+    latest = (r.sort_values(["race_date", "race_id"])
+              .groupby(["horse_name", "run_date"])[INDEX_COLS].last(skipna=False))
+    r = r.drop(columns=INDEX_COLS).merge(latest, left_on=["horse_name", "run_date"], right_index=True, how="left")
+    return r[runs.columns]
 
 
 def build(target: int, entries, runs) -> pd.DataFrame:
