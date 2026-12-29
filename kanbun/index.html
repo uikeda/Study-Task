@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#c42b3a">
+<meta name="apple-mobile-web-app-title" content="漢文チェック">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>漢文 句形・重要語チェック</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 受験生の単語帳。静かで速く、迷わない。
+   IDEA: 巻末資料の縦書きチェック表。赤シートで隠して、答えて、めくる。
+   PICTURE: 縦書きの問題カード（明朝の句形と左下の返り点）と、右から並ぶ縦書きの選択肢。
+   COLOUR and TYPE: 白地・墨・朱。本文は Noto Serif JP、操作は Zen Kaku Gothic New。
+   LAYOUT: 操作は横書き一列、学ぶ中身はすべて縦書き。読み／意味は最上段のタブで分ける。 */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#161012);--ink:light-dark(#1d1416,#f3e8ea);--mut:light-dark(#76666a,#b5a2a6);
+--rose:light-dark(#fbe7e9,#2e1a1e);--line:light-dark(#ecd3d6,#47292f);--red:light-dark(#c42b3a,#ff7b86);
+--card:light-dark(#fffafa,#1f1518);--ok:light-dark(#1f7a4d,#6fd3a0);--okbg:light-dark(#e3f5ec,#14301f);--ngbg:light-dark(#fde4e6,#3a1a1f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.mincho,.tate{font-family:"Noto Serif JP","Noto Serif CJK JP","Hiragino Mincho ProN","Yu Mincho",serif}
+.tate{writing-mode:vertical-rl;text-orientation:upright}
+header{background:var(--red);color:#fff;padding:16px max(5vw,16px) 0}
+header h1{margin:0;font:700 clamp(20px,5vw,28px)/1.2 "Noto Serif JP","Noto Serif CJK JP",serif}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px;max-width:720px}
+.tab{border:0;border-radius:12px 12px 0 0;padding:12px 8px 10px;font:700 17px/1.2 inherit;font-family:inherit;background:rgba(255,255,255,.18);color:#fff;cursor:pointer;min-height:48px}
+.tab small{display:block;font-weight:400;font-size:12px;opacity:.9;margin-top:3px}
+.tab[aria-pressed=true]{background:var(--bg);color:var(--red)}
+.tab[aria-pressed=true] small{color:var(--mut);opacity:1}
+main{max-width:720px;margin:0 auto;padding:16px 16px 60px}
+h2{font:700 17px/1.3 "Noto Serif JP","Noto Serif CJK JP",serif;margin:22px 0 10px;display:flex;align-items:center;gap:10px}
+h2 button{margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;min-height:40px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.chip small{opacity:.75;margin-left:4px}
+.link{background:none;border:0;color:var(--red);font:inherit;font-size:13px;cursor:pointer;padding:6px}
+.row{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:8px 10px;align-items:center;margin-top:10px}
+.row>span{font-size:14px;color:var(--mut)}
+.btn{display:block;width:100%;border:0;border-radius:14px;background:var(--red);color:#fff;font:700 18px/1 inherit;font-family:inherit;padding:18px;margin-top:24px;cursor:pointer}
+.btn.sub{background:var(--rose);color:var(--ink);font-size:16px;margin-top:10px}
+.btn:disabled{opacity:.4}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.note{font-size:13px;color:var(--mut);margin-top:8px}
+.bar{height:6px;background:var(--rose);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--red);transition:width .25s}
+.meta{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin:10px 0 8px}
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:18px 14px}
+.qtype{display:block;width:max-content;margin:0 auto;font-size:13px;background:var(--rose);color:var(--red);border-radius:999px;padding:3px 12px;font-weight:700}
+/* 縦書きの問題 */
+.tq{display:flex;align-items:flex-start;justify-content:center;gap:18px;margin:16px auto 6px;max-width:100%;overflow-x:auto;direction:rtl}
+.tp{font-weight:700;line-height:1.6}
+.fm{white-space:nowrap}
+.ty{font-size:clamp(19px,5vw,22px);line-height:2;height:var(--ph,300px);color:var(--ink)}
+.hint{font-size:14px;color:var(--mut);margin-top:8px;text-align:center}
+/* 返り点：本と同じく、字と字の間に専用の場所をとって左寄せ。送り仮名は右寄せ */
+.kt,.ln,.el{display:inline-block;inline-size:1em;line-height:1;position:relative;overflow:visible}
+.kt{inline-size:.55em}
+.kt i{position:absolute;left:-.06em;top:50%;transform:translateY(-50%);font:700 .52em/1 "Noto Serif JP","Noto Serif CJK JP",serif;writing-mode:horizontal-tb}
+.kt.okuri i{left:auto;right:-.12em}
+.kt svg{display:block;width:1em;fill:none;stroke:currentColor;stroke-width:1.35}
+/* 「―」「…」は図形で描く：どの端末でも必ず縦向き・中央 */
+.ln::after{content:"";position:absolute;top:.02em;bottom:.02em;left:50%;width:1px;background:currentColor}
+.tp .ln::after{width:2px;margin-left:-1px}
+.el::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:.24em;margin-left:-.12em;background:radial-gradient(circle,currentColor 0 .06em,transparent .085em) center/.24em 33.34% repeat-y}
+.sw{text-orientation:sideways}
+.bx{display:inline-block;border:1px solid currentColor;padding-block:.08em;padding-inline:.12em;margin-inline:.12em;line-height:1.1}
+rt{font-size:.5em;color:var(--mut)}
+/* 縦書きの選択肢：右から1,2,3,4 */
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;direction:rtl}
+.tq>*,.panel>*,.big>*{direction:ltr}
+.ch{direction:ltr;flex:1 0 auto;min-width:64px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:14px;padding:10px 8px 12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px}
+.ch b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--rose);color:var(--red);display:grid;place-items:center;font:700 13px/1 "Zen Kaku Gothic New",sans-serif}
+.cv{text-align:start;font-size:18px;line-height:1.55;height:var(--ch,200px);font-weight:500}
+.ch.ok{border-color:var(--ok);background:var(--okbg)}.ch.ok b{background:var(--ok);color:#fff}
+.ch.ng{border-color:var(--red);background:var(--ngbg)}.ch.ng b{background:var(--red);color:#fff}
+.ch:disabled{cursor:default}
+.ans{margin-top:16px;border-top:1.5px dashed var(--line);padding-top:14px}
+.verdict{font-weight:700;font-size:18px;margin-bottom:8px;text-align:center}.verdict.ok{color:var(--ok)}.verdict.ng{color:var(--red)}
+.big{display:flex;justify-content:center;direction:rtl;overflow-x:auto}
+.big .tate{font-size:22px;line-height:2;height:var(--ph,300px);font-weight:700;color:var(--red)}
+/* 答えの縦書きパネル（句形・読み・訳） */
+.panel{display:flex;justify-content:center;gap:14px;direction:rtl;overflow-x:auto;margin-top:10px;padding:6px 0}
+.pc{display:flex;flex-direction:column;align-items:center;gap:6px}
+.pc>small{font-size:12px;color:var(--mut)}
+.pc .tate{font-size:18px;line-height:1.9;height:var(--dh,260px)}
+.pc .tate.fm{height:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two .btn{margin-top:10px}
+.score{font:700 clamp(48px,14vw,72px)/1 "Noto Serif JP","Noto Serif CJK JP",serif;color:var(--red);text-align:center;margin:18px 0 4px}
+.score small{font-size:.35em;color:var(--mut)}
+/* 一覧（本のような縦書き表） */
+.lbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.lbar .chip{flex:none}
+.lbar span{font-size:13px;color:var(--mut);margin-left:auto}
+.book{writing-mode:vertical-rl;text-orientation:upright;overflow-x:auto;overflow-y:hidden;border:1.5px solid var(--line);border-radius:16px;background:var(--card);padding:10px 4px;font-size:17px;line-height:1.75;width:100%}
+.book.k{height:39.6em;font-size:16px}.book.w{height:28.5em}
+.it{display:flex;border-left:1px dashed var(--line);padding:0 .25em;cursor:pointer}
+.it>div{flex:none;padding-block:.3em}
+.z1{inline-size:2.6em;display:flex;flex-direction:column;align-items:center;gap:.2em}
+.z1 .num{font:700 .62em/1 "Zen Kaku Gothic New",sans-serif;color:var(--red);text-orientation:mixed}
+.star{all:unset;cursor:pointer;color:var(--line);font-size:.95em;line-height:1;padding:.2em}
+.star.on{color:var(--red)}
+.it .z2{white-space:nowrap}
+.k .z2{inline-size:12.8em;font-weight:700}.it .z3{padding-inline-end:.6em}.k .z3{inline-size:12.6em}.k .z4{inline-size:11em;font-size:.9em}
+.w .z2{inline-size:5em;font-weight:700}.w .z3{inline-size:9em}.w .z4{inline-size:11em;font-size:.9em}
+.z3,.z4{border-radius:6px}
+.it .hid{background:var(--red);color:transparent;opacity:.85}
+.it .hid rt{color:transparent}
+.sh{background:var(--rose);color:var(--red);font-weight:700;font-size:.85em;padding:.6em .2em;text-align:center;border-radius:8px;margin:0 .15em}
+.hide{display:none!important}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>漢文 句形・重要語チェック</h1>
+  <div class="tabs" id="tabs">
+    <button class="tab" data-l="yomi">読みを学ぶ<small>形を見て、書き下し・読みを答える</small></button>
+    <button class="tab" data-l="yaku">意味を学ぶ<small>形と読みを見て、訳を答える</small></button>
+  </div>
+</header>
+<main>
+<section id="setup">
+  <h2>句形 <button class="link" data-all="k">すべて切替</button></h2>
+  <div class="chips" id="secK"></div>
+  <h2>重要語 <button class="link" data-all="w">すべて切替</button></h2>
+  <div class="chips" id="secW"></div>
+  <h2>学び方</h2>
+  <div class="chips" id="optMode"></div>
+  <div id="testOpts">
+    <div class="row"><span>問題数</span><div class="chips" id="optNum"></div></div>
+    <div class="row"><span>順番</span><div class="chips" id="optOrder"></div></div>
+  </div>
+  <div class="row"><span>範囲</span><div class="chips" id="optWeak"></div></div>
+  <button class="btn" id="start">テスト開始</button>
+  <p class="note" id="info"></p>
+</section>
+
+<section id="quiz" class="hide">
+  <div class="bar"><i id="prog"></i></div>
+  <div class="meta"><span id="qno"></span><span id="qsec"></span></div>
+  <div class="card" id="qcard"></div>
+  <div class="two"><button class="btn sub" id="quit">やめる</button><button class="btn sub" id="skip">わからない</button></div>
+</section>
+
+<section id="list" class="hide">
+  <div class="lbar"><button class="chip" id="lback">← 戻る</button><button class="chip" id="lall">すべて表示</button><span id="lnote"></span></div>
+  <div id="book"></div>
+  <p class="note">赤い帯をタップすると答えが出ます（もう一度で隠れます）。☆で苦手に登録。右から左へスクロール。</p>
+</section>
+
+<section id="result" class="hide">
+  <div class="score" id="score"></div>
+  <p class="note" style="text-align:center" id="scoreNote"></p>
+  <button class="btn" id="retry">間違えた問題だけ再テスト</button>
+  <button class="btn sub" id="back">設定に戻る</button>
+  <h2 id="missH">間違えた問題</h2>
+  <div id="missBook"></div>
+</section>
+</main>
+
+<script>
+{
+const KD=`1|再読文字|未[レ]―|{未:いま}だ―せず|まだ―しない
+2|再読文字|将[レ]―／且[レ]―|{将:まさ}に―せんとす／{且:まさ}に―せんとす|―しようとしている
+3|再読文字|当[レ]―／応[レ]―|{当:まさ}に―すべし／{応:まさ}に―すべし|―しなければならない・―するだろう
+4|再読文字|須[レ]―|{須:すべか}らく―すべし|―しなければならない・―する必要がある
+5|再読文字|宜[レ]―|{宜:よろ}しく―すべし|―した方がよい
+6|再読文字|猶[レ]―|{猶:な}ほ―のごとし|まるで―と同じだ・まるで―のようだ
+7|再読文字|盍[レ]―|{盍:なん}ぞ―せざる|どうして―しないのか・―すればよいのに
+8|存在|―有[レ]…|―（に）…{有:あ}り|―に…がある／―が…する
+9|存在|―無[レ]…／―莫[レ]…|―（に）…{無:な}（{莫:な}）し|―に…はない／―は…しない|―（に）…なし
+10|二重否定|無[レ]不[二]―[一]／莫[レ]不[二]―[一]|―せざる（は）{無:な}（{莫:な}）し|―しないことはない＝必ず―する|―せざる（は）なし
+11|二重否定|非[レ]不[二]―[一]|―せざるに{非:あら}ず|―しないわけではない＝―する
+12|二重否定|不[レ]可[レ]不[二]―[一]|―せざるべからず|―しないわけにはいかない
+13|二重否定|不[レ]得[レ]不[二]―[一]|―せざるを{得:え}ず|―しないわけにはいかない
+14|二重否定|未[三]嘗_不[二]―[一]|{未:いま}だ{嘗:かつ}て―せずんばあらず|―しなかったことはない＝ずっと―してきた
+15|二重否定|未[三]必_不[二]―[一]|{未:いま}だ{必:かなら}ずしも―せずんばあらず|必ずしも―しないわけではない＝―する場合もある
+16|二重否定|不[三]敢_不[二]―[一]|{敢:あ}へて―せずんばあらず|―しないわけにはいかない＝必ず―する
+17|二重否定|不[二]―[一]不[二]…[一]|―せざれば…せず|―しなければ…しない
+18|二重否定|非[二]―[一]不[二]…[一]|―に{非:あら}ざれば…せず|―でなければ…しない
+19|部分否定|不[二]必―[一]|{必:かなら}ずしも―せず|必ずしも―するとは限らない・―する必要はない
+20|部分否定|不[二]常―[一]|{常:つね}には―せず|いつも―するわけではない
+21|部分否定|不[二]復―[一]|{復:ま}た―せず|二度と―しない
+22|部分否定|不[二]倶―[一]|{倶:とも}には―せず|二人とも―することはない（一方だけ―する）
+23|部分否定|不[二]尽―[一]|{尽:ことごと}くは―せず|すべて―するわけではない
+24|部分否定|不[二]甚―[一]|{甚:はなは}だしくは―せず|それほど―ではない
+25|部分否定|不[二]重―[一]|{重:かさ}ねては―せず|ふたたび―することはない
+26|否定（その他）|勿[レ]―|―する{勿:な}かれ|―してはいけない（禁止）
+27|否定（その他）|不[二]敢―[一]|{敢:あ}へて―せず|わざわざ―したりしない・―する勇気がない
+28|否定（その他）|敢_不[二]―[一]（乎）|{敢:あ}へて―せざらんや|―しないことなどあろうか（反語）＝―しないわけにはいかない
+29|否定（その他）|不[二]肯―[一]|{肯:あ}へて―せず|進んで―する気にならない
+30|否定（その他）|不[レ]肯[レ]―|―するを{肯:がへん}ぜず|―することに賛成しない
+31|可能|可[レ]―|―すべし|―できる・―した方がよい・―しなければならない
+32|可能|不[レ]可[レ]―|―すべからず|―できない・―してはいけない
+33|可能|能―|{能:よ}く―す|―できる
+34|可能|不[レ]能[レ]―|―する{能:あた}はず|―できない
+35|可能|得[レ]―／得_而―|―するを{得:う}（{得:え}たり）／{得:え}て―す|―できた
+36|可能|不[レ]得[レ]―／[/]不[二]得_而―[一]|―するを{得:え}ず／{得:え}て―せず|―できない
+37|可能|足[レ]―|―するに{足:た}る|―できる／―に十分だ
+38|可能|不[レ]足[レ]―|―するに{足:た}らず|―できない／―するほどでもない
+39|受身|見[レ]―／被[レ]―|―せらる|―される
+40|受身|為[二]―所[一レ]…|―の…する{所:ところ}と{為:な}る|―に…される
+41|使役|使[二]―…[一]／令[二]―…[一]|―をして…せしむ|―に…させる
+42|使役|命[二]―[一]…|―に{命:めい}じて…せしむ|―に命令して…させる
+43|使役|遣[二]―[一]…|―を{遣:つか}はして…せしむ|―を派遣して…させる
+44|疑問・反語|何―（乎）|{何:なん}ぞ―する（や）|なぜ―するのか（疑問）
+45|疑問・反語|何―（乎）|{何:なん}ぞ―せん（や）|どうして―しようか（反語）＝―しない
+46|疑問・反語|何_不[レ]―|{何:なん}ぞ―せざる|なぜ―しないのか、―すればよいのに
+47|疑問・反語|安―（乎）|{安:いづ}くにか―する（や）|どこで―するのか（疑問）
+48|疑問・反語|安―（乎）|{安:いづ}くんぞ―せん（や）|どうして―しようか（反語）＝―しない
+49|疑問・反語|豈―（乎）|{豈:あ}に―するか|―ではなかろうか（推量）
+50|疑問・反語|豈―（乎）|{豈:あ}に―せんや|どうして―しようか（反語）＝―しない
+51|疑問・反語|孰―（乎）|{孰:いづ}れか―（や）|どちらが―（疑問・反語）
+52|疑問・反語|孰―（乎）|{孰:たれ}か―（や）|誰が―（疑問・反語）
+53|疑問・反語|誰―（乎）|{誰:たれ}か―（や）|誰が―（疑問・反語）
+54|疑問・反語|其―乎|{其:そ}れ―せんや|どうして―しようか（反語）＝―しない
+55|疑問・反語|何也|{何:なん}ぞや|どうしてか
+56|疑問・反語|幾何|{幾何:いくばく}ぞ|どれくらいか（疑問）・たかが知れている（反語）
+57|疑問・反語|何如・何若・何奈|{何如:いかん}・{何若:いかん}・{何奈:いかん}|どのようか|いかん
+58|疑問・反語|如何・若何・奈何|{如何:いかん}せん・{若何:いかん}せん・{奈何:いかん}せん|どうしようか（疑問）・どうしようもない（反語）|いかんせん
+59|疑問・反語|如何・若何・奈何|{如何:いかん}ぞ・{若何:いかん}ぞ・{奈何:いかん}ぞ|どうして―しようか（反語）＝しない|いかんぞ
+60|反語（詠嘆）|不[二]亦―[一]乎|{亦:ま}た―ならずや|なんと―ではないか
+61|反語（詠嘆）|豈_不[レ]―乎|{豈:あ}に―ならずや|なんと―ではないか
+62|反語（詠嘆）|豈_不[レ]―乎（参考）|{豈:あ}に―せざらんや|どうして―しないことがあろうか＝する
+63|反語（詠嘆）|豈_非[レ]―乎|{豈:あ}に―に{非:あら}ずや|なんと―ではないか
+64|反語（詠嘆）|不―乎|―ずや|―ではないか
+65|比況・比較|―如[レ]…／―若[レ]…|―は（こと）…のごとし|―はまるで…のようだ・―は…と同じだ
+66|比況・比較|不[レ]如[レ]―／不[レ]若[レ]―|―に{如:し}かず／―に{若:し}かず|―に及ばない・―した方がよい
+67|比況・比較|無[レ]如[レ]―／無[レ]若[レ]―|―に{如:し}くは{無:な}し／―に{若:し}くは{無:な}し|―に及ぶものはない・―がいちばんだ
+68|比況・比較|寧―|{寧:むし}ろ―せん（せよ）|いっそ―の方がよい
+69|比況・比較|寧―勿[レ]…|{寧:むし}ろ―するも…する{勿:な}かれ|…するくらいなら―した方がよい
+70|限定・累加|唯―（耳）|{唯:た}だ―（のみ）|ただ―だけだ（限定）
+71|限定・累加|独―（耳）|{独:ひと}り―（のみ）|ただ―だけだ（限定）
+72|限定・累加|不[二]唯―[一]|{唯:た}だに―のみならず|―だけではない・―どころではない
+73|限定・累加|非[二]唯―[一]|{唯:た}だに―のみにあらず|―だけではない・―どころではない
+74|限定・累加|不[二]独―[一]|{独:ひと}り―のみならず|―だけではない・―どころではない
+75|限定・累加|非[二]独―[一]|{独:ひと}り―のみにあらず|―だけではない・―どころではない
+76|限定・累加|豈唯―|{豈:あ}に{唯:た}だに―のみならんや|どうして―だけということがあろうか（反語）＝―だけではない・―どころではない
+77|限定・累加|豈独―／何独―|{豈:あ}に（{何:なん}ぞ）{独:ひと}り―のみならんや|どうして―だけということがあろうか（反語）＝―だけではない・―どころではない
+78|抑揚|Ａ猶（且）Ｂ、況Ｃ（乎）|Ａすら{猶:な}ほ（{且:か}つ）Ｂ、{況:いは}んやＣをや|ＡでさえＢだ、ましてＣならなおさらＢだ
+79|その他|―（之）所[レ]…（者〔体言〕）|―の…する{所:ところ}（の{者:もの}・〔体言〕）|―が…すること（もの・ひと・〔体言〕）
+80|その他|〔体言〕之―|〔体言〕の―|〔体言〕の―
+81|その他|〔用言〕[レ]之―|{之:これ}を（に・と）〔用言〕す|これ（彼・彼女）を（に・と）〔用言〕する
+82|その他|以[レ]―〔用言〕|―を{以:もつ}て〔用言〕す|―によって〔用言〕する（方法・手段）／―のせいで〔用言〕する（原因・理由）／―を〔用言〕する（目的語の強調）
+83|その他|〔用言〕以[レ]―|〔用言〕するに―を{以:もつ}てす|―によって〔用言〕する（方法・手段）／―のせいで〔用言〕する（原因・理由）／―を〔用言〕する（目的語の強調）
+84|その他|〔用言〕以〔用言〕|〔用言〕して{以:もつ}て〔用言〕す|〔用言〕して〔用言〕する
+85|その他|以[レ]―為[レ]…|―を{以:もつ}て…と{為:な}す|―を…にする・―を…と見なす
+86|その他|以為―|{以為:おも}へらく―と・{以:もつ}て―と{為:な}す|―と思う
+87|その他|与[レ]―…|―と…す・―と{与:とも}に…す|―と…する（withの「と」）
+88|その他|―与[レ]…|―と…と|―と…と（andの「と」）
+89|その他|欲[レ]―|―せんと{欲:ほつ}す|―しようとする・―したいと思う
+90|その他|―如[レ]此（若[レ]此）|―（すること）{此:か}くのごとし|このように―・―はこのようだ`;
+
+const WD=`1|副詞①|甚|{甚:はなは}だ|非常に・とても
+2|副詞①|太|{太:はなは}だ|非常に・とても
+3|副詞①|尤|{尤:もつと}も|とりわけ・何よりも
+4|副詞①|殊|{殊:こと}に|とりわけ
+5|副詞①|至|{至:いた}つて|非常に・このうえなく
+6|副詞①|皆|{皆:みな}|すべて
+7|副詞①|尽|{尽:ことごと}く|すべて
+8|副詞①|勝|{勝:あ}げて|すべて
+9|副詞①|具|{具:つぶさ}に|すべて・くわしく
+10|副詞①|一|{一:いつ}に|みな・一様に・まったく・専ら
+11|副詞①|凡|{凡:およ}そ|おおよそ・すべて
+12|副詞①|嘗|{嘗:かつ}て|以前に
+13|副詞①|曽|{曽:かつ}て|以前に
+14|副詞①|已|{已:すで}に|もう―している
+15|副詞①|暫|{暫:しばら}く|少しの間
+16|副詞①|姑|{姑:しばら}く|とりあえず
+17|副詞①|須臾|{須臾:しゆゆ}にして|わずかの間
+18|副詞①|遂|{遂:つひ}に|そうして・そのまま
+19|副詞①|竟|{竟:つひ}に|結局
+20|副詞①|終|{終:つひ}に|最後には・最後まで
+21|副詞①|卒|{卒:つひ}に|最後には
+22|副詞①|忽|{忽:たちま}ち|いつのまにか
+23|副詞①|卒|{卒:には}かに|急に
+24|副詞①|遽|{遽:には}かに|急に
+25|副詞①|徐|{徐:おもむろ}に|静かに・ゆっくりと
+26|副詞①|方|{方:まさ}に|ちょうど―しているところ
+27|副詞①|猶|{猶:な}ほ|まだ・やはり
+28|副詞①|尚|{尚:な}ほ|そのうえ・まだ・やはり
+29|副詞①|且|{且:か}つ|そのうえ
+30|副詞①|将|{将:は}た|あるいは・それとも
+31|副詞①|蓋|{蓋:けだ}し|思うに
+32|副詞①|果|{果:は}たして|思った通り・実際に
+33|副詞①|其|{其:そ}れ|そもそも・なんと
+34|副詞①|夫|{夫:そ}れ|そもそも
+35|副詞①|抑|{抑:そもそも}|しかしながら・あるいは
+36|副詞①|愈|{愈:いよいよ}|ますます
+37|副詞①|益|{益:ますます}|ますます
+38|副詞①|偶|{偶:たまたま}|偶然
+39|副詞①|適|{適:たまたま}|ちょうど
+40|副詞①|会|{会:たまたま}|ちょうど
+41|副詞①|数|{数:しばしば}|何度も
+42|副詞①|交|{交:こもごも}|かわるがわる
+43|副詞①|固|{固:もと}より|もともと・当然
+44|副詞①|故|{故:もと}より|もともと・前から
+45|副詞①|素|{素:もと}より|もともと・普段
+46|副詞①|毎|{毎:つね}に|いつも
+47|副詞①|漸|{漸:やうや}く|だんだんと
+48|副詞①|稍|{稍:やや}|少しばかり・だんだんと
+49|副詞②|絶|{絶:た}えて|決して（―ない）
+50|副詞②|殆|{殆:ほとん}ど|もう少しで・あやうく
+51|副詞②|幾|{幾:ほとん}ど|もう少しで・あやうく
+52|副詞②|或|{或:あ}るいは|場合によっては
+53|副詞②|反|{反:かへ}つて|逆に
+54|副詞②|誠|{誠:まこと}に|本当に
+55|副詞②|審|{審:つまび}らかに|詳しく
+56|副詞②|善|{善:よ}く|上手に
+57|副詞②|妄|{妄:みだ}りに|むやみに・いい加減に
+58|副詞②|徒|{徒:いたづ}らに|無駄に・意味もなく
+59|副詞②|因|{因:よ}りて|そこで
+60|副詞②|故|{故:ゆゑ}に|そこで
+61|副詞②|故|{故:ことさ}らに|わざと
+62|副詞②|則|{則:すなは}ち|ならば・なので
+63|副詞②|乃|{乃:すなは}ち|そこで・ようやく・なんと
+64|副詞②|即|{即:すなは}ち|すぐ・ほかでもなく
+65|副詞②|便|{便:すなは}ち|すぐ・ほかでもなく
+66|副詞②|輒|{輒:すなは}ち|そのたびごとに
+67|副詞②|又|{又:また}|そのうえ
+68|副詞②|亦|{亦:ま}た|同じように・やはり
+69|副詞②|復|{復:ま}た|もう一度
+70|副詞②|若|{若:も}し|もし
+71|副詞②|苟|{苟:いや}しくも|もし・いいかげんに
+72|副詞②|縦|{縦:たと}ひ|たとえ―だとしても
+73|副詞②|雖[レ]―[^ト]|―と{雖:いへど}も|けれども・としても
+74|副詞②|自|{自:みづか}ら|自分で・自分を
+75|副詞②|自|{自:おのづか}ら|自然と・勝手に
+76|副詞②|親|{親:みづか}ら|自分で
+77|副詞②|相|{相:あひ}|相互に・相手を
+78|副詞②|願|{願:ねが}はくは|―したい・―してほしい
+79|副詞②|庶幾|{庶幾:こひねが}はくは|―したい・―してほしい
+80|副詞②|毎[レ]―|―する{毎:ごと}に|―するたびに
+81|副詞②|未[レ]幾|{未:いま}だ{幾:いくばく}ならずして|まもなく
+82|副詞②|無[レ]幾|{幾:いくばく}も{無:な}くして|まもなく
+83|副詞②|於[レ]是|{是:ここ}に{於:お}いて|そこで
+84|副詞②|是_以|{是:ここ}を{以:もつ}て|そこで
+85|副詞②|自[レ]是|{是:これ}より|それから
+86|副詞②|如[レ]是|{是:か}くのごとし|このようだ
+87|副詞②|然_則|{然:しか}らば{則:すなは}ち|そうであるならば
+88|副詞②|然_後|{然:しか}る{後:のち}に|そののち
+89|副詞②|然_而|{然:しか}り{而:しかう}して|そして・しかし
+90|副詞②|雖[レ]然|{然:しか}りと{雖:いへど}も|そうとはいっても
+91|副詞②|不[レ]然|{然:しか}らず|そうではない
+92|副詞②|所_謂|{所謂:いはゆる}|世に言う
+93|副詞②|所_以|{所以:ゆゑん}|理由・手段
+94|副詞②|何_為|{何為:なんす}れぞ|どうして
+95|副詞②|何_以|{何:なに}を{以:もつ}て（か）|どうして・どうやって
+96|ならでは語|君子|{君子:くんし}|道徳的に立派な人物
+97|ならでは語|小人|{小人:せうじん}|ちっぽけな人物
+98|ならでは語|匹夫|{匹夫:ひつぷ}|つまらない人物
+99|ならでは語|丈夫|{丈夫:ぢやうふ}|立派な男子
+100|ならでは語|大丈夫|{大丈夫:だいぢやうふ}|立派な男子
+101|ならでは語|士|{士:し}|優れた人材
+102|ならでは語|相|{相:しやう}|宰相
+103|ならでは語|臣|{臣:しん}|臣下・わたし
+104|ならでは語|天子|{天子:てんし}|皇帝（古代は周王など）
+105|ならでは語|左右|{左右:さいう}|側近・そば
+106|ならでは語|上|{上:しやう}|皇帝・王・諸侯
+107|ならでは語|下|{下:しも}|下々・民衆・人民
+108|ならでは語|社稷|{社稷:しやしよく}|国家
+109|ならでは語|京師|{京師:けいし}|みやこ
+110|ならでは語|城|{城:しろ}|まち
+111|ならでは語|布衣|{布衣:ほい}|無官の人
+112|ならでは語|為[レ]人|{人:ひと}と{為:な}り|人間性・人柄・性格
+113|ならでは語|百姓|{百姓:ひやくせい}|人民
+114|ならでは語|人間|{人間:じんかん}|人間世界・世間
+115|ならでは語|鬼|{鬼:き}|祖霊・幽霊・物怪
+116|ならでは語|寡人|{寡人:くわじん}|わたし（王・諸侯の自称）
+117|ならでは語|朕|{朕:ちん}|わたし（皇帝の自称）
+118|ならでは語|余／予|{余:よ}／{予:よ}|わたし
+119|ならでは語|子|{子:し}|あなた
+120|ならでは語|夫子|{夫子:ふうし}|先生・あなた
+121|ならでは語|卿|{卿:けい}|あなた
+122|ならでは語|客|{客:かく}|旅人・客人
+123|ならでは語|学者|{学者:がくしや}|学生
+124|ならでは語|書|{書:しよ}|手紙・書物
+125|ならでは語|朝|{朝:ちやう}|朝廷
+126|ならでは語|声|{声:せい}|名声・音声
+127|ならでは語|裏|{裏:うら}|内側
+128|多訓多義語|与|{与:あづか}る|関与する
+129|多訓多義語|与|{与:くみ}す|味方する
+130|多訓多義語|与|{与:とも}に|一緒に
+131|多訓多義語|為|―と{為:な}す|―と見なす
+132|多訓多義語|為|―を{為:な}す|―を行う
+133|多訓多義語|為|―と{為:な}る|―になる
+134|多訓多義語|為|―たり|―である
+135|多訓多義語|為|{為:つく}る|作る|作為
+136|多訓多義語|為|{為:をさ}む|治める・治す
+137|多訓多義語|為|{為:ため}に|―のために
+138|多訓多義語|之|{之:ゆ}く|行く
+139|多訓多義語|已|{已:や}む|終わる・それまでだ
+140|多訓多義語|中|{中:あ}つ|当てる|命中
+141|多訓多義語|中|{中:あ}たる|当たる|命中
+142|多訓多義語|説|{説:よろこ}ぶ|喜ぶ|喜悦
+143|多訓多義語|悪|{悪:にく}む|憎悪する|憎悪
+144|多訓多義語|疾|{疾:にく}む|憎悪する|疾悪
+145|多訓多義語|疾|{疾:やまひ}|疾病
+146|多訓多義語|疾|{疾:はや}し|速い|疾駆
+147|多訓多義語|道|{道:い}ふ|言う|報道
+148|多訓多義語|道|{道:みちび}く|導く
+149|多訓多義語|致|{致:いた}す|送る・招く|送致・招致|送る（送致）・招く（招致）
+150|多訓多義語|去|{去:さ}る|取り去る|除去
+151|多訓多義語|就|{就:つ}く|近づく|去就
+152|多訓多義語|就|{就:な}る・{就:な}す|成る・成す|成就
+153|多訓多義語|待|{待:ま}つ|扱う|待遇
+154|多訓多義語|遺|{遺:のこ}す|残す|遺産
+155|多訓多義語|遺|{遺:す}つ|捨てる|遺棄
+156|多訓多義語|遺|{遺:わす}る|忘れる|遺失
+157|多訓多義語|遺|{遺:おく}る|贈る|遺贈
+158|多訓多義語|事|{事:つか}ふ|お仕えする
+159|多訓多義語|事|{事:こと}とす|専念する・従事する
+160|多訓多義語|作|{作:な}す|する|動作
+161|多訓多義語|作|{作:な}る|なる|作為
+162|多訓多義語|作|{作:おこ}る|起こる|発作
+163|多訓多義語|発|{発:ひら}く|開く|開発・発明
+164|多訓多義語|発|{発:おこ}す・{発:おこ}る|起こす・起こる|発起・発生
+165|多訓多義語|発|{発:はつ}す|出す|出発・発射
+166|多訓多義語|負|{負:そむ}く|裏切る|負反
+167|多訓多義語|負|{負:たの}む|頼る|自負
+168|多訓多義語|過|{過:す}ぐ|過ぎ去る|過去
+169|多訓多義語|過|{過:す}ぐ|度を越す|超過
+170|多訓多義語|過|{過:あやま}ち・{過:あやま}つ|あやまち・失敗する|過失
+171|多訓多義語|過|{過:よぎ}る|立ち寄る
+172|多訓多義語|辞|{辞:じ}す|ことわる|辞退
+173|多訓多義語|辞|{辞:じ}す|辞める|辞職
+174|多訓多義語|辞|{辞:じ}す|別れを告げる|辞去
+175|多訓多義語|謝|{謝:しや}す|ことわる|謝絶
+176|多訓多義語|謝|{謝:しや}す|あやまる|陳謝
+177|多訓多義語|謝|{謝:しや}す|礼を言う|感謝
+178|多訓多義語|謝|{謝:しや}す|去る|代謝
+179|多訓多義語|望|{望:のぞ}む|遠くを見る|眺望
+180|多訓多義語|造|{造:いた}る|とどく|造詣
+181|多訓多義語|詣|{詣:いた}る|とどく|造詣
+182|多訓多義語|見|{見:まみ}ゆ|お目通りする|謁見
+183|多訓多義語|見|{見:あらは}す・{見:あらは}る|現す・現れる
+184|多訓多義語|愛|{愛:いつく}しむ|慈しむ|慈愛
+185|多訓多義語|愛|{愛:を}しむ|惜しむ|惜愛
+186|多訓多義語|衆|{衆:しゆう}|民衆
+187|多訓多義語|衆|{衆:おほ}し|多い
+188|多訓多義語|寡|{寡:すく}なし|少ない
+189|多訓多義語|少|{少:わか}し|若い
+190|多訓多義語|対|{対:こた}ふ|答える
+191|多訓多義語|知|{知:ち}たり|知事として治める`;
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const parse=(txt,ds)=>txt.trim().split('\n').map(l=>{const a=l.split('|');return{key:ds+a[0],ds,id:+a[0],sec:a[1],f:a[2],y:a[3],t:a[4],x:a[5]||'',u:a[6]||''}});
+const K=parse(KD,'k'),W=parse(WD,'w'),ALL=[...K,...W];
+const RB=/\{([^:}]+):([^}]+)\}/g;
+const V=s=>esc(s).replace(/[a-z]{2,}/g,m=>`<span class="sw">${m}</span>`).replace(/―/g,'<span class="ln">　</span>').replace(/…/g,'<span class="el">　</span>').replace(/〔([^〕]+)〕/g,'<span class="bx">$1</span>');
+const ruby=s=>V(s).replace(RB,'<ruby>$1<rt>$2</rt></ruby>');
+const kanaOf=i=>i.ds==='k'&&i.x?i.x:i.y.replace(RB,'$2');
+const sv=(d,h=12)=>`<svg viewBox="0 0 12 ${h}" style="height:${h/12}em"><path d="${d}"/></svg>`;
+const KT={'一':sv('M1 6H11'),'二':sv('M2.5 3H9.5M1 9H11'),'三':sv('M2 1.5H10M2.8 6H9.2M1 10.5H11'),'レ':sv('M2.5 1V11Q7.5 9 10.5 4'),'一レ':sv('M.8 1.5H11.2M2.8 1.5V13.2Q7.5 11 10.5 6',15)};
+const form=s=>V(s).replace(/\[([^\]]+)\]/g,(m,k)=>k==='/'?'<br>':k[0]==='^'?`<span class="kt okuri">　<i>${k.slice(1)}</i></span>`:`<span class="kt">　<i>${KT[k]||k}</i></span>`).replace(/_/g,'<span class="kt">　</span>');
+/* 句形の長さ（字送り単位）：返り点・空きは0.55字分 */
+const formLen=s=>Math.max(...s.split('[/]').map(p=>{const n=(p.match(/\[[^\]]+\]|_/g)||[]).length;return [...p.replace(/\[[^\]]+\]|_/g,'')].length+n*.55}));
+const keyF=i=>i.f.replace('（参考）','');
+const plainF=s=>s.replace(/\[[^\]]+\]|_/g,'');
+const plainY=s=>s.replace(RB,'$1');
+const yakuFull=i=>i.u?i.u:i.ds==='w'&&i.x?`${i.t}（${i.x}）`:i.t;
+const toks=s=>s.replace(/（[^）]*）/g,'').split(/[・／＝、]/).map(x=>x.trim()).filter(Boolean);
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const secsOf=list=>[...new Set(list.map(i=>i.sec))];
+const SK=secsOf(K),SW=secsOf(W);
+const LBL={'副詞①':'副詞 1–48','副詞②':'副詞 49–95','ならでは語':'ならでは語','多訓多義語':'多訓多義語'};
+const secName=s=>LBL[s]||s;
+const dupCount=fn=>{const m={};ALL.forEach(i=>{const k=i.ds+fn(i);m[k]=(m[k]||0)+1});return m};
+const dupF=dupCount(keyF),dupFY=dupCount(i=>keyF(i)+kanaOf(i));
+/* 縦書きの高さ：字数から段数を決める */
+const colH=(texts,em,maxPer,minPer)=>{const L=Math.max(...texts.map(t=>[...t].length));const per=Math.min(maxPer,Math.max(minPer,Math.ceil(L/Math.ceil(L/maxPer))));return Math.round((per*1.04+.6)*em)};
+
+let store={};try{store=JSON.parse(localStorage.getItem('kanbun-check')||'{}')}catch(e){}
+if(!store.weak2){const old=Array.isArray(store.weak)?store.weak:[];store.weak2={yomi:old.slice(),yaku:old.slice()}}
+const save=()=>{try{localStorage.setItem('kanbun-check',JSON.stringify(store))}catch(e){}};
+const S=Object.assign({learn:'yomi',secs:[...SK],mode:'mc',num:20,order:'rand',weak:false},store.set2||{});
+const weakList=()=>store.weak2[S.learn];
+
+const $=id=>document.getElementById(id);
+const chipRow=(el,opts,key)=>{el.innerHTML=opts.map(([v,l])=>`<button class="chip" data-v="${esc(v)}" aria-pressed="${String(S[key])===String(v)}">${esc(l)}</button>`).join('');
+  el.onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const v=b.dataset.v;S[key]=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;renderSetup()}};
+const countIn=sec=>ALL.filter(i=>i.sec===sec).length;
+function renderSecs(el,secs){el.innerHTML=secs.map(s=>`<button class="chip" data-s="${esc(s)}" aria-pressed="${S.secs.includes(s)}">${esc(secName(s))}<small>${countIn(s)}</small></button>`).join('');
+  el.onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const s=b.dataset.s;S.secs=S.secs.includes(s)?S.secs.filter(x=>x!==s):[...S.secs,s];renderSetup()}}
+document.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{const list=b.dataset.all==='k'?SK:SW;const on=list.every(s=>S.secs.includes(s));S.secs=on?S.secs.filter(s=>!list.includes(s)):[...new Set([...S.secs,...list])];renderSetup()});
+$('tabs').onclick=e=>{const b=e.target.closest('.tab');if(!b)return;S.learn=b.dataset.l;show('setup');renderSetup()};
+
+function pool(){let p=ALL.filter(i=>S.secs.includes(i.sec));if(S.weak)p=p.filter(i=>weakList().includes(i.key));return p}
+function renderSetup(){
+  document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-pressed',t.dataset.l===S.learn));
+  renderSecs($('secK'),SK);renderSecs($('secW'),SW);
+  chipRow($('optMode'),[['mc','4択テスト'],['self','暗記カード（自己採点）'],['list','一覧で覚える（赤シート）']],'mode');
+  chipRow($('optNum'),[[10,'10問'],[20,'20問'],[30,'30問'],[0,'全問']],'num');
+  chipRow($('optOrder'),[['rand','ランダム'],['seq','番号順']],'order');
+  chipRow($('optWeak'),[['false','選んだ範囲すべて'],['true',`${S.learn==='yomi'?'読み':'意味'}の苦手だけ（${weakList().length}）`]],'weak');
+  $('testOpts').classList.toggle('hide',S.mode==='list');
+  $('start').textContent=S.mode==='list'?'一覧を開く':'テスト開始';
+  const n=pool().length;$('start').disabled=!n;
+  $('info').textContent=n?`対象 ${n} 項目。読みと意味の苦手は別々に記録されます（この端末のブラウザに保存）。`:(S.weak?'選んだ範囲に苦手登録された項目がありません。':'範囲を1つ以上選んでください。');
+  store.set2=S;save();
+}
+
+/* ---- テスト ---- */
+let Q=[],qi=0,res=[];
+function distractors(it,type){
+  const ans=type==='yomi'?kanaOf(it):it.t,at=toks(ans),same=x=>keyF(x)===keyF(it)&&(type==='yomi'||kanaOf(x)===kanaOf(it));
+  const kanji=new Set(plainF(it.f).replace(/[^一-鿿]/g,''));
+  const seen=new Set([ans]);
+  const cand=shuffle(ALL.filter(x=>x.ds===it.ds&&x.key!==it.key&&!same(x))).map(x=>{
+    const a=type==='yomi'?kanaOf(x):x.t;
+    let sc=Math.random()*2+(x.sec===it.sec?2:0);
+    if(type==='yomi'&&it.ds==='k')for(const c of plainF(x.f))if(kanji.has(c)){sc+=2.5;break}
+    return{a,sc}}).filter(c=>!toks(c.a).some(t=>at.includes(t))).sort((a,b)=>b.sc-a.sc);
+  const out=[];for(const c of cand){if(seen.has(c.a))continue;seen.add(c.a);out.push(c.a);if(out.length===3)break}
+  return shuffle([ans,...out]).map(a=>({a,ok:a===ans}));
+}
+const panel=it=>{const dh=colH([plainY(it.y),yakuFull(it)],18,13,7);
+  return `<div class="panel" style="--dh:${dh}px"><div class="pc"><small>${it.ds==='k'?'句形':'語句'}</small><div class="tate fm">${form(it.f)}</div></div><div class="pc"><small>読み</small><div class="tate">${ruby(it.y)}</div></div><div class="pc"><small>訳</small><div class="tate">${V(yakuFull(it))}</div></div></div>`};
+function showQ(){
+  const q=Q[qi],it=q.i,type=S.learn;q.ch=q.ch||distractors(it,type);
+  $('prog').style.width=(qi/Q.length*100)+'%';
+  $('qno').textContent=`${qi+1} / ${Q.length}`;
+  $('qsec').textContent=`${it.ds==='k'?'句形':'重要語'}・${secName(it.sec)} ${it.id}`;
+  const ph=colH([plainY(it.y)],21,14,5),fs=Math.max(24,Math.min(38,Math.floor(340/formLen(it.f))));
+  let h=`<span class="qtype">${type==='yomi'?(it.ds==='k'?'書き下し（読み）は？':'読みは？'):'意味（訳）は？'}</span>`;
+  h+=`<div class="tq" style="--ph:${ph}px"><div class="tate tp fm" style="font-size:${fs}px">${form(it.f)}</div>${type==='yaku'?`<div class="tate ty">${ruby(it.y)}</div>`:''}</div>`;
+  if(type==='yomi'&&dupF[it.ds+keyF(it)]>1)h+=`<div class="hint">ヒント（意味）：${esc(it.t)}</div>`;
+  if(type==='yaku'&&dupFY[it.ds+keyF(it)+kanaOf(it)]>1&&it.x)h+=`<div class="hint">ヒント（熟語）：${esc(it.x)}</div>`;
+  if(S.mode==='mc'){const chh=colH(q.ch.map(c=>c.a),18.5,12,4);
+    h+=`<div class="choices" style="--ch:${chh}px">${q.ch.map((c,n)=>`<button class="ch" data-n="${n}"><b>${n+1}</b><span class="tate cv">${V(c.a)}</span></button>`).join('')}</div>`}
+  else h+=`<button class="btn" id="reveal">答えを見る</button>`;
+  h+=`<div id="ansBox"></div>`;
+  $('qcard').innerHTML=h;$('skip').classList.toggle('hide',S.mode!=='mc');
+  if(S.mode==='mc')$('qcard').querySelectorAll('.ch').forEach(b=>b.onclick=()=>answer(+b.dataset.n));
+  else $('reveal').onclick=reveal;
+  window.scrollTo({top:0});
+}
+function mark(ok){const it=Q[qi].i;res.push({it,ok});const w=store.weak2[S.learn];
+  if(ok)store.weak2[S.learn]=w.filter(k=>k!==it.key);else if(!w.includes(it.key))w.push(it.key);save()}
+function answer(n){
+  if(Q[qi].done)return;Q[qi].done=1;const ch=Q[qi].ch,ok=n>=0&&ch[n].ok;
+  $('qcard').querySelectorAll('.ch').forEach((b,k)=>{b.disabled=true;if(ch[k].ok)b.classList.add('ok');else if(k===n)b.classList.add('ng')});
+  mark(ok);$('skip').classList.add('hide');
+  $('ansBox').innerHTML=`<div class="ans"><div class="verdict ${ok?'ok':'ng'}">${ok?'○ 正解':n<0?'答え':'× 不正解'}</div>${panel(Q[qi].i)}<button class="btn" id="next">${qi+1<Q.length?'次へ':'結果を見る'}</button></div>`;
+  $('next').onclick=next;$('next').focus({preventScroll:true});
+}
+function reveal(){
+  const it=Q[qi].i,txt=S.learn==='yomi'?plainY(it.y):yakuFull(it),ph=colH([txt],22,12,4);
+  $('reveal').remove();
+  $('ansBox').innerHTML=`<div class="ans"><div class="big" style="--ph:${ph}px"><div class="tate">${S.learn==='yomi'?ruby(it.y):V(yakuFull(it))}</div></div>${panel(it)}<div class="two"><button class="btn sub" id="ng">× まだ</button><button class="btn" id="ok">○ できた</button></div></div>`;
+  $('ok').onclick=()=>{mark(true);next()};$('ng').onclick=()=>{mark(false);next()};
+}
+function next(){qi++;if(qi<Q.length)showQ();else finish()}
+function show(id){['setup','quiz','list','result'].forEach(s=>$(s).classList.toggle('hide',s!==id));window.scrollTo({top:0})}
+function start(items,retry){
+  let list=S.order==='seq'&&!retry?items.slice():shuffle(items);
+  if(S.num&&!retry)list=list.slice(0,S.num);
+  Q=list.map(i=>({i}));qi=0;res=[];if(!Q.length)return;show('quiz');showQ()}
+function finish(){
+  const ok=res.filter(r=>r.ok).length,miss=res.filter(r=>!r.ok).map(r=>r.it);
+  $('score').innerHTML=`${ok}<small> / ${res.length}</small>`;
+  $('scoreNote').textContent=`正答率 ${Math.round(ok/res.length*100)}%　${S.learn==='yomi'?'読み':'意味'}の苦手 ${weakList().length} 項目`;
+  $('retry').classList.toggle('hide',!miss.length);$('missH').classList.toggle('hide',!miss.length);
+  $('missBook').innerHTML=miss.length?bookHTML(miss,true):'';
+  $('retry').onclick=()=>start([...new Set(miss)],true);
+  show('result');
+}
+
+/* ---- 一覧（赤シート） ---- */
+let allOpen=false;
+function bookHTML(items,open){
+  const by=ds=>items.filter(i=>i.ds===ds);let h='';
+  for(const ds of ['k','w']){const list=by(ds);if(!list.length)continue;let sec='',cols='';
+    for(const it of list){
+      if(it.sec!==sec){sec=it.sec;cols+=`<div class="sh">${esc(secName(sec))}</div>`}
+      const hideY=!open&&S.learn==='yomi',hideT=!open&&S.learn==='yaku',on=weakList().includes(it.key);
+      cols+=`<div class="it" data-k="${it.key}"><div class="z1"><span class="num">${it.id}</span><button class="star${on?' on':''}" aria-label="苦手に登録">${on?'★':'☆'}</button></div><div class="z2">${form(it.f)}</div><div class="z3${hideY?' hid':''}">${ruby(it.y)}</div><div class="z4${hideT?' hid':''}">${V(yakuFull(it))}</div></div>`}
+    h+=`<div class="book ${ds}" style="margin-bottom:12px">${cols}</div>`}
+  return h}
+function openList(){allOpen=false;$('lall').textContent='すべて表示';const items=pool();
+  $('lnote').textContent=`${items.length} 項目・${S.learn==='yomi'?'読み':'意味'}を隠す`;
+  $('book').innerHTML=bookHTML(items,false);show('list')}
+function bookClick(e){const it=e.target.closest('.it');if(!it)return;
+  if(e.target.closest('.star')){const k=it.dataset.k,w=store.weak2[S.learn],st=e.target.closest('.star');
+    if(w.includes(k)){store.weak2[S.learn]=w.filter(x=>x!==k);st.classList.remove('on');st.textContent='☆'}else{w.push(k);st.classList.add('on');st.textContent='★'}save();return}
+  const z=it.querySelector(S.learn==='yomi'?'.z3':'.z4');z.classList.toggle('hid')}
+$('book').onclick=bookClick;$('missBook').onclick=bookClick;
+$('lall').onclick=()=>{allOpen=!allOpen;$('book').querySelectorAll(S.learn==='yomi'?'.z3':'.z4').forEach(z=>z.classList.toggle('hid',!allOpen));$('lall').textContent=allOpen?'すべて隠す':'すべて表示'};
+$('lback').onclick=()=>{show('setup');renderSetup()};
+
+$('start').onclick=()=>S.mode==='list'?openList():start(pool());
+$('quit').onclick=()=>{if(res.length)finish();else{show('setup');renderSetup()}};
+$('skip').onclick=()=>answer(-1);
+$('back').onclick=()=>{show('setup');renderSetup()};
+document.addEventListener('keydown',e=>{if($('quiz').classList.contains('hide'))return;
+  if(S.mode==='mc'&&!Q[qi].done&&e.key>='1'&&e.key<='4')answer(+e.key-1);
+  else if(e.key==='Enter'&&$('next'))$('next').click()});
+renderSetup();
+}
+</script>
+</body>
+</html>
